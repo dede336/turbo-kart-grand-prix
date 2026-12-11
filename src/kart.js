@@ -645,6 +645,7 @@ export class Kart {
     this.speed = 0;          // signed forward speed (m/s)
     this.lateralVel = 0;     // side-slip along the kart's right axis (m/s); negative = sliding left
     this.slipAngle = 0;      // heading − velocity direction offset while drifting (rad)
+    this.iceSlide = 0;       // smoothly varying lack of grip on frozen surfaces
     this.velocity = new THREE.Vector3();
     this.maxSpeed = TUNING.BASE_MAX_SPEED;
     this.speedMultiplier = 1;   // set externally (e.g. AI rubber-banding); scales the speed cap
@@ -836,6 +837,7 @@ export class Kart {
     this.speed = 0;
     this.lateralVel = 0;
     this.slipAngle = 0;
+    this.iceSlide = 0;
     this.velocity.set(0, 0, 0);
     this.maxSpeed = TUNING.BASE_MAX_SPEED;
     this.offroad = false;
@@ -930,6 +932,11 @@ export class Kart {
     this._boostPadCooldown = Math.max(0, this._boostPadCooldown - dt);
     this._wallCooldown = Math.max(0, this._wallCooldown - dt);
 
+    // Sample the road beneath the wheels BEFORE integrating motion.
+    const onIce = track?.getRoadInfo?.(this.position, this.trackT)?.surface === 'ice';
+    const iceRate = onIce ? 3.2 : 2.6;
+    this.iceSlide += ((onIce ? 1 : 0) - this.iceSlide) * Math.min(1, iceRate * dt);
+
     const stunned = s.stunTimer > 0;
     const boosting = s.boostTimer > 0;
     const star = s.invincibleTimer > 0;
@@ -957,7 +964,7 @@ export class Kart {
     if (stunned) {
       speed = moveToward(speed, 0, T.SPIN_DECEL * dt);
     } else if (brake > 0 && speed > 0.05) {
-      speed = Math.max(0, speed - T.BRAKE_DECEL * brake * dt); // braking
+      speed = Math.max(0, speed - T.BRAKE_DECEL * (1 - this.iceSlide * 0.72) * brake * dt); // braking
     } else if (brake > 0 && throttle > 0) {
       speed = moveToward(speed, 0, T.BRAKE_DECEL * dt); // both pedals: hold still
     } else if (brake > 0) {
@@ -1036,7 +1043,14 @@ export class Kart {
       turnRate = steer * rate * authority * (speed < 0 ? -1 : 1);
     }
 
-    const slipRate = s.drifting ? T.DRIFT_SLIP_RATE : T.SLIP_RECOVER_RATE;
+    // On ice the heading changes but momentum carries the kart sideways.
+    // Diminished steering, wide drift and longer recovery are real physics effects.
+    if (this.iceSlide > 0.001) {
+      turnRate *= 1 - this.iceSlide * 0.48;
+      slipTarget += steer * Math.min(0.82, Math.abs(speed) / T.BASE_MAX_SPEED * 0.85) * this.iceSlide;
+    }
+    const normalSlipRate = s.drifting ? T.DRIFT_SLIP_RATE : T.SLIP_RECOVER_RATE;
+    const slipRate = normalSlipRate * (1 - this.iceSlide) + 1.05 * this.iceSlide;
     this.slipAngle += (slipTarget - this.slipAngle) * Math.min(1, slipRate * dt);
 
     // ---- 5. yaw

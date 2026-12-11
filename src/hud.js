@@ -156,6 +156,28 @@ function drawStar(ctx, cx, cy, r, color) {
 }
 
 const ICON_PAINTERS = {
+  ice(ctx, s) {
+    ctx.save();
+    ctx.translate(s / 2, s / 2);
+    ctx.strokeStyle = '#c5faff';
+    ctx.shadowColor = '#47c7ff';
+    ctx.shadowBlur = s * 0.12;
+    ctx.lineWidth = s * 0.065;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      ctx.save();
+      ctx.rotate(i * Math.PI / 3);
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(0, -s * 0.39);
+      ctx.moveTo(0, -s * 0.25); ctx.lineTo(-s * 0.12, -s * 0.16);
+      ctx.moveTo(0, -s * 0.25); ctx.lineTo(s * 0.12, -s * 0.16);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#78ddff';
+    ctx.beginPath(); ctx.arc(0, 0, s * 0.08, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  },
   mushroom(ctx, s) { drawMushroom(ctx, s / 2, s * 0.42, s * 0.36, '#e53935'); },
   triple_mushroom(ctx, s) {
     drawMushroom(ctx, s * 0.3, s * 0.62, s * 0.2, '#e53935');
@@ -385,8 +407,8 @@ export class HUD {
     m.innerHTML = '';
     el('div', 'menu-stripes', m);
     const inner = el('div', 'menu-inner', m);
-    el('div', 'menu-logo', inner, 'TURBO KART');
-    el('div', 'menu-sub', inner, 'GRAND PRIX');
+    el('div', 'menu-logo', inner, 'ELEMENTAL KARD');
+    el('div', 'menu-sub', inner, 'CORRIDA DOS ELEMENTOS');
     el('div', 'menu-prompt pill', inner, 'PRESS ENTER OR CLICK TO RACE');
     el('div', 'menu-hint', inner, 'CLICK ANYWHERE TO START • SOUND ON');
 
