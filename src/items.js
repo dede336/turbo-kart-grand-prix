@@ -50,9 +50,9 @@ const STAR_TOUCH_MARGIN = 0.35;     // star contact = radii sum + margin (karts 
 const DEFAULT_WALL_DISTANCE = ROAD_WIDTH / 2 + WALL_MARGIN;
 
 const WEIGHTS = {
-  front: [['banana', 40], ['green_shell', 35], ['mushroom', 20], ['red_shell', 5]],
-  mid: [['green_shell', 20], ['red_shell', 25], ['mushroom', 25], ['triple_mushroom', 10], ['banana', 10], ['bomb', 10]],
-  back: [['triple_mushroom', 25], ['red_shell', 20], ['star', 20], ['lightning', 15], ['bomb', 15], ['mushroom', 5]],
+  front: [['banana', 32], ['green_shell', 30], ['mushroom', 18], ['red_shell', 5], ['ice', 15]],
+  mid: [['green_shell', 18], ['red_shell', 22], ['mushroom', 23], ['triple_mushroom', 10], ['banana', 8], ['bomb', 9], ['ice', 10]],
+  back: [['triple_mushroom', 23], ['red_shell', 18], ['star', 18], ['lightning', 14], ['bomb', 14], ['mushroom', 5], ['ice', 8]],
 };
 
 const POP_COLORS = { green_shell: 0x66bb6a, red_shell: 0xff5252, banana: 0xffeb3b, bomb: 0xff9100 };
@@ -98,6 +98,7 @@ export class ItemManager {
     this.projectiles = [];
     this.hazards = [];
     this.boxes = [];
+    this.icePatches = [];
     this.elapsed = 0;
     this._hasRoad = !!(track && typeof track.getRoadInfo === 'function');
     this.trackLength = (track && track.length) || (track && track.curve && track.curve.getLength && track.curve.getLength()) || 1000;
@@ -459,10 +460,77 @@ export class ItemManager {
         this._throwBomb(kart);
         consume();
         break;
+      case 'ice':
+        this._freezeRoad(kart, lookBack);
+        consume();
+        break;
       default:
         return false;
     }
     return true;
+  }
+
+  /** Freeze the actual 3D track surface and lower kart grip for several seconds. */
+  _freezeRoad(kart, behind = false) {
+    if (!this.track?.sampleAt || !this.track?.length) return;
+    const span = Math.min(0.18, 65 / this.track.length);
+    const startT = wrap01((kart.trackT || 0) + (behind ? -span : 0.008));
+    const segments = 24;
+    const halfW = (this.track.roadWidth || ROAD_WIDTH) / 2 - 0.28;
+    const positions = new Float32Array((segments + 1) * 2 * 3);
+    const uvs = new Float32Array((segments + 1) * 2 * 2);
+    const indices = [];
+    for (let i = 0; i <= segments; i++) {
+      const q = this.track.sampleAt(wrap01(startT + span * i / segments));
+      for (let side = 0; side < 2; side++) {
+        const k = i * 2 + side;
+        const sign = side ? 1 : -1;
+        positions[k * 3] = q.position.x + q.right.x * halfW * sign;
+        positions[k * 3 + 1] = q.position.y + 0.065;
+        positions[k * 3 + 2] = q.position.z + q.right.z * halfW * sign;
+        uvs[k * 2] = side;
+        uvs[k * 2 + 1] = i / segments * 6;
+      }
+      if (i < segments) { const k = i * 2; indices.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const material = new THREE.MeshPhysicalMaterial({
+      color: 0x83dfff, transparent: true, opacity: 0,
+      metalness: 0.28, roughness: 0.16, clearcoat: 1,
+      emissive: 0x2ba4e2, emissiveIntensity: 0.3,
+      side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'elemental-ice-surface';
+    mesh.renderOrder = 3;
+    this.scene.add(mesh);
+    const patch = { startT, span, growth: 0, remaining: 8, age: 0, mesh, material, geometry };
+    this.icePatches.push(patch);
+    if (this.track.icePatches) this.track.icePatches.push(patch);
+    this.particles?.emitPop?.(kart.position, 0x91edff);
+  }
+
+  _updateIce(dt) {
+    for (let i = this.icePatches.length - 1; i >= 0; i--) {
+      const patch = this.icePatches[i];
+      patch.age += dt;
+      patch.remaining -= dt;
+      patch.growth = Math.min(1, patch.age / 0.9);
+      patch.material.opacity = 0.78 * Math.min(1, patch.age / 0.7) * Math.min(1, Math.max(0, patch.remaining / 1.3));
+      // Scale along the strip from its beginning: animated sheet spreading across the tarmac.
+      patch.mesh.geometry.setDrawRange(0, Math.max(0, Math.floor((patch.mesh.geometry.index.count / 6) * patch.growth)) * 6);
+      if (patch.remaining <= 0) {
+        this.scene.remove(patch.mesh);
+        patch.geometry.dispose(); patch.material.dispose();
+        this.icePatches.splice(i, 1);
+        const n = this.track?.icePatches?.indexOf(patch) ?? -1;
+        if (n >= 0) this.track.icePatches.splice(n, 1);
+      }
+    }
   }
 
   _fireShell(kart, red, dir, karts) {
@@ -562,6 +630,7 @@ export class ItemManager {
     if (!(dt > 0)) return;
     if (dt > 0.1) dt = 0.1;
     this.elapsed += dt;
+    this._updateIce(dt);
     this._updateBoxes(dt, karts);
     this._updateRoulettes(dt, karts);
     this._updateProjectiles(dt, karts);
@@ -866,6 +935,12 @@ export class ItemManager {
 
   /** Removes all projectiles, restores every box and clears item state on the given karts. */
   reset(karts) {
+    for (const patch of this.icePatches) {
+      this.scene.remove(patch.mesh);
+      patch.geometry.dispose(); patch.material.dispose();
+    }
+    this.icePatches.length = 0;
+    if (this.track?.icePatches) this.track.icePatches.length = 0;
     for (let i = 0; i < this.projectiles.length; i++) this._remove(this.projectiles[i]);
     this.projectiles.length = 0;
     this.hazards.length = 0;
