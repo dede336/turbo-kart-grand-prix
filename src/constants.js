@@ -19,7 +19,7 @@ export const KART_NAMES = [
 ];
 
 export const ITEM_TYPES = [
-  'mushroom', 'triple_mushroom', 'banana', 'green_shell', 'red_shell', 'star', 'lightning', 'bomb',
+  'mushroom', 'triple_mushroom', 'banana', 'green_shell', 'red_shell', 'star', 'lightning', 'bomb', 'ice',
 ];
 
 export const ITEM_LABELS = {
@@ -31,4 +31,5 @@ export const ITEM_LABELS = {
   star: 'Super Star',
   lightning: 'Lightning',
   bomb: 'Bob-omb',
+  ice: 'Gelo',
 };
