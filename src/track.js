@@ -940,6 +940,7 @@ export class Track {
     this.itemBoxPositions = this._makeItemBoxPositions();
     this.minimapPoints = this._makeMinimapPoints(200);
     this.boostPads = [];
+    this.icePatches = []; // active frozen portions of the racing surface
     this._pads = [];
     this._definePads();
 
@@ -1075,6 +1076,16 @@ export class Track {
         const along = dx * p.fx + dz * p.fz;
         const across = dx * p.rx + dz * p.rz;
         if (Math.abs(along) <= p.halfLen && Math.abs(across) <= p.halfWid) { surface = 'boost'; break; }
+      }
+    }
+    // The visible freeze grows across the road and changes its actual physics surface.
+    if (surface !== 'offroad') {
+      for (const ice of this.icePatches) {
+        const fromStart = ((q.t - ice.startT) % 1 + 1) % 1;
+        if (fromStart <= ice.span * ice.growth && Math.abs(lateral) <= this.roadWidth / 2 - 0.2) {
+          surface = 'ice';
+          break;
+        }
       }
     }
     return {
